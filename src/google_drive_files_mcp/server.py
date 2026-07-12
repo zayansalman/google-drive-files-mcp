@@ -218,12 +218,29 @@ def sheets_delete_tab(spreadsheet: str, tab: str) -> str:
     return _run(lambda: sheets.delete_tab(spreadsheet, tab))
 
 
+@mcp.tool()
+def sheets_freeze_panes(spreadsheet: str, tab: str, rows: int | None = None, cols: int | None = None) -> str:
+    """Freeze (or unfreeze) header rows/columns for a tab so they stay visible while scrolling.
+
+    Args:
+        spreadsheet: Sheets URL or ID.
+        tab: Tab title (or its numeric sheetId as a string).
+        rows: Rows to freeze from the top. 0 unfreezes rows. Omit to leave untouched.
+        cols: Columns to freeze from the left. 0 unfreezes columns. Omit to leave untouched.
+
+    Returns:
+        JSON {sheet_id, title, frozen_rows, frozen_cols}.
+    """
+    return _run(lambda: sheets.freeze_panes(spreadsheet, tab, rows=rows, cols=cols))
+
+
 # ============================================================ Sheets: formatting
 
 @mcp.tool()
 def sheets_format(spreadsheet: str, range_a1: str, number_format: str | None = None,
-                  bold: bool | None = None, background: str | None = None) -> str:
-    """Format a range: number pattern, bold, and/or background colour. Pass at least one.
+                  bold: bool | None = None, background: str | None = None,
+                  wrap: bool | None = None) -> str:
+    """Format a range: number pattern, bold, background colour, and/or text wrap. Pass at least one.
 
     Args:
         spreadsheet: Sheets URL or ID.
@@ -231,12 +248,43 @@ def sheets_format(spreadsheet: str, range_a1: str, number_format: str | None = N
         number_format: A number pattern, e.g. '#,##0.00', '0.00%', '$#,##0.00'.
         bold: True/False to set bold.
         background: Cell background as '#RRGGBB'.
+        wrap: True to wrap text in the cell; False to restore Sheets' default overflow behaviour.
 
     Returns:
         JSON {sheet_id, range, applied}.
     """
     return _run(lambda: sheets.format_cells(spreadsheet, range_a1, number_format=number_format,
-                                            bold=bold, background=background))
+                                            bold=bold, background=background, wrap=wrap))
+
+
+@mcp.tool()
+def sheets_set_column_width(spreadsheet: str, range_a1: str, pixel_size: int) -> str:
+    """Set column width in pixels for a whole-column range, e.g. 'Sheet1!A:C'.
+
+    Args:
+        spreadsheet: Sheets URL or ID.
+        range_a1: A whole-column A1 range, e.g. 'Sheet1!A:C' or 'A:C' (defaults to the first tab).
+        pixel_size: Width in pixels.
+
+    Returns:
+        JSON {sheet_id, dimension, range, pixel_size}.
+    """
+    return _run(lambda: sheets.set_column_width(spreadsheet, range_a1, pixel_size))
+
+
+@mcp.tool()
+def sheets_set_row_height(spreadsheet: str, range_a1: str, pixel_size: int) -> str:
+    """Set row height in pixels for a whole-row range, e.g. 'Sheet1!2:5'.
+
+    Args:
+        spreadsheet: Sheets URL or ID.
+        range_a1: A whole-row A1 range, e.g. 'Sheet1!2:5' or '2:5' (defaults to the first tab).
+        pixel_size: Height in pixels.
+
+    Returns:
+        JSON {sheet_id, dimension, range, pixel_size}.
+    """
+    return _run(lambda: sheets.set_row_height(spreadsheet, range_a1, pixel_size))
 
 
 # ============================================================ Docs: surgical editing

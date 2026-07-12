@@ -42,6 +42,11 @@ def hex_to_rgb(hex_color: str) -> dict:
     return {"red": r, "green": g, "blue": b}
 
 
+def wrap_strategy(wrap: bool) -> str:
+    """True -> WRAP; False -> OVERFLOW_CELL (Sheets' own default un-wrapped behavior)."""
+    return "WRAP" if wrap else "OVERFLOW_CELL"
+
+
 def parse_a1(a1: str) -> dict:
     """Parse an A1 range into 0-based, end-exclusive bounds. Open ends are None.
 
@@ -74,6 +79,20 @@ def parse_a1(a1: str) -> dict:
     end_row = int(rb) if rb else None
     return {"sheet": sheet, "start_row": start_row, "end_row": end_row,
             "start_col": start_col, "end_col": end_col}
+
+
+def infer_dimension(rng: dict) -> str:
+    """From a parsed A1 range, return 'COLUMNS' or 'ROWS' for a whole-column/whole-row range.
+
+    Raises ValueError for a bounded cell range (e.g. 'A1:C5') where both row and col bounds are set.
+    """
+    row_bound = rng["start_row"] is not None or rng["end_row"] is not None
+    col_bound = rng["start_col"] is not None or rng["end_col"] is not None
+    if col_bound and not row_bound:
+        return "COLUMNS"
+    if row_bound and not col_bound:
+        return "ROWS"
+    raise ValueError("expected a whole-column ('A:C') or whole-row ('2:5') range, got a bounded cell range")
 
 
 # ---------------------------------------------------------------- inspect
@@ -220,13 +239,41 @@ def delete_tab(spreadsheet: str, tab) -> dict:
     return {"deleted_sheet_id": sid, "deleted_title": title}
 
 
+def freeze_panes(spreadsheet: str, tab, rows: int | None = None, cols: int | None = None) -> dict:
+    """Freeze/unfreeze header rows/columns. rows/cols: None = untouched, 0 = explicitly unfreeze, N = freeze N."""
+    if rows is None and cols is None:
+        raise ValueError("nothing to freeze/unfreeze — pass rows and/or cols (0 to unfreeze)")
+    svc = sheets_service()
+    ssid = spreadsheet_id(spreadsheet)
+    sid, title = _resolve_sheet_id(svc, ssid, tab)
+
+    grid_props: dict = {}
+    fields = []
+    if rows is not None:
+        grid_props["frozenRowCount"] = rows
+        fields.append("gridProperties.frozenRowCount")
+    if cols is not None:
+        grid_props["frozenColumnCount"] = cols
+        fields.append("gridProperties.frozenColumnCount")
+
+    svc.spreadsheets().batchUpdate(
+        spreadsheetId=ssid,
+        body={"requests": [{"updateSheetProperties": {
+            "properties": {"sheetId": sid, "gridProperties": grid_props},
+            "fields": ",".join(fields),
+        }}]},
+    ).execute()
+    return {"sheet_id": sid, "title": title, "frozen_rows": rows, "frozen_cols": cols}
+
+
 # ---------------------------------------------------------------- formatting
 
 def format_cells(spreadsheet: str, range_a1: str, number_format: str | None = None,
-                 bold: bool | None = None, background: str | None = None) -> dict:
-    """Apply number format (pattern, e.g. '#,##0.00' / '0.00%' / '$#,##0'), bold, and/or background (#RRGGBB)."""
-    if number_format is None and bold is None and background is None:
-        raise ValueError("nothing to format — pass at least one of number_format, bold, background")
+                 bold: bool | None = None, background: str | None = None,
+                 wrap: bool | None = None) -> dict:
+    """Apply number format (pattern, e.g. '#,##0.00' / '0.00%' / '$#,##0'), bold, background (#RRGGBB), and/or wrap."""
+    if number_format is None and bold is None and background is None and wrap is None:
+        raise ValueError("nothing to format — pass at least one of number_format, bold, background, wrap")
     svc = sheets_service()
     ssid = spreadsheet_id(spreadsheet)
     rng = parse_a1(range_a1)
@@ -253,6 +300,9 @@ def format_cells(spreadsheet: str, range_a1: str, number_format: str | None = No
     if background is not None:
         cell_format["backgroundColor"] = hex_to_rgb(background)
         fields.append("userEnteredFormat.backgroundColor")
+    if wrap is not None:
+        cell_format["wrapStrategy"] = wrap_strategy(wrap)
+        fields.append("userEnteredFormat.wrapStrategy")
 
     svc.spreadsheets().batchUpdate(
         spreadsheetId=ssid,
@@ -263,6 +313,44 @@ def format_cells(spreadsheet: str, range_a1: str, number_format: str | None = No
         }}]},
     ).execute()
     return {"sheet_id": sid, "range": range_a1, "applied": fields}
+
+
+def _set_dimension_size(spreadsheet: str, range_a1: str, pixel_size: int, dimension: str | None = None) -> dict:
+    svc = sheets_service()
+    ssid = spreadsheet_id(spreadsheet)
+    rng = parse_a1(range_a1)
+    inferred = infer_dimension(rng)
+    if dimension is not None and inferred != dimension:
+        raise ValueError(f"{range_a1!r} is a whole-{inferred.lower()} range, not whole-{dimension.lower()}")
+    sid, _title = _resolve_sheet_id(svc, ssid, rng["sheet"]) if rng["sheet"] else _resolve_sheet_id(svc, ssid, _first_tab(svc, ssid))
+
+    start = rng["start_col"] if inferred == "COLUMNS" else rng["start_row"]
+    end = rng["end_col"] if inferred == "COLUMNS" else rng["end_row"]
+    dim_range = {"sheetId": sid, "dimension": inferred}
+    if start is not None:
+        dim_range["startIndex"] = start
+    if end is not None:
+        dim_range["endIndex"] = end
+
+    svc.spreadsheets().batchUpdate(
+        spreadsheetId=ssid,
+        body={"requests": [{"updateDimensionProperties": {
+            "range": dim_range,
+            "properties": {"pixelSize": pixel_size},
+            "fields": "pixelSize",
+        }}]},
+    ).execute()
+    return {"sheet_id": sid, "dimension": inferred, "range": range_a1, "pixel_size": pixel_size}
+
+
+def set_column_width(spreadsheet: str, range_a1: str, pixel_size: int) -> dict:
+    """Set column width in pixels for a whole-column range, e.g. 'A:C'."""
+    return _set_dimension_size(spreadsheet, range_a1, pixel_size, dimension="COLUMNS")
+
+
+def set_row_height(spreadsheet: str, range_a1: str, pixel_size: int) -> dict:
+    """Set row height in pixels for a whole-row range, e.g. '2:5'."""
+    return _set_dimension_size(spreadsheet, range_a1, pixel_size, dimension="ROWS")
 
 
 def _first_tab(svc, ssid: str) -> str:

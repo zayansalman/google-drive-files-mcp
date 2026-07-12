@@ -4,8 +4,10 @@ import pytest
 from google_drive_files_mcp.sheets import (
     col_to_index,
     hex_to_rgb,
+    infer_dimension,
     parse_a1,
     spreadsheet_id,
+    wrap_strategy,
 )
 
 SS_ID = "1A2b3C4d5E6f7G8h9I0jKlMnOpQrStUvWxYz12345"  # 41 chars
@@ -91,3 +93,27 @@ class TestSpreadsheetId:
 
     def test_bare_id(self):
         assert spreadsheet_id(SS_ID) == SS_ID
+
+
+class TestWrapStrategy:
+    def test_true_is_wrap(self):
+        assert wrap_strategy(True) == "WRAP"
+
+    def test_false_is_overflow_cell(self):
+        assert wrap_strategy(False) == "OVERFLOW_CELL"
+
+
+class TestInferDimension:
+    def test_whole_columns(self):
+        assert infer_dimension(parse_a1("A:C")) == "COLUMNS"
+
+    def test_whole_rows(self):
+        assert infer_dimension(parse_a1("2:5")) == "ROWS"
+
+    def test_single_cell_raises(self):
+        with pytest.raises(ValueError):
+            infer_dimension(parse_a1("A1"))
+
+    def test_bounded_range_raises(self):
+        with pytest.raises(ValueError):
+            infer_dimension(parse_a1("A1:C5"))

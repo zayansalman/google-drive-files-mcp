@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "google-drive-files-mcp"
-version = "0.4.0"
+version = "0.5.0"
 description = "A minimal MCP server and CLI for Google Drive file management, Google Sheets editing, and surgical Google Docs editing."
 readme = "README.md"
 license = "MIT"

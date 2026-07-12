@@ -171,9 +171,21 @@ def cmd_sheet_delete_tab(a):
     return _emit(lambda: sheets.delete_tab(a.spreadsheet, a.tab))
 
 
+def cmd_sheet_freeze_panes(a):
+    return _emit(lambda: sheets.freeze_panes(a.spreadsheet, a.tab, rows=a.rows, cols=a.cols))
+
+
 def cmd_sheet_format(a):
     return _emit(lambda: sheets.format_cells(a.spreadsheet, a.range, number_format=a.number_format,
-                                             bold=a.bold, background=a.background))
+                                             bold=a.bold, background=a.background, wrap=a.wrap))
+
+
+def cmd_sheet_set_column_width(a):
+    return _emit(lambda: sheets.set_column_width(a.spreadsheet, a.range, a.pixel_size))
+
+
+def cmd_sheet_set_row_height(a):
+    return _emit(lambda: sheets.set_row_height(a.spreadsheet, a.range, a.pixel_size))
 
 
 # ----------------------------------------------------------------- docs
@@ -297,13 +309,33 @@ def build_parser() -> argparse.ArgumentParser:
     dt.add_argument("tab", help="tab title or numeric sheetId")
     dt.set_defaults(func=cmd_sheet_delete_tab)
 
-    sf = sub.add_parser("sheet-format", help="format a range (number pattern / bold / background)")
+    fp = sub.add_parser("sheet-freeze-panes", help="freeze/unfreeze header rows/columns for a tab")
+    fp.add_argument("spreadsheet")
+    fp.add_argument("tab", help="tab title or numeric sheetId")
+    fp.add_argument("--rows", type=int, default=None, help="rows to freeze from top (0 to unfreeze)")
+    fp.add_argument("--cols", type=int, default=None, help="columns to freeze from left (0 to unfreeze)")
+    fp.set_defaults(func=cmd_sheet_freeze_panes)
+
+    sf = sub.add_parser("sheet-format", help="format a range (number pattern / bold / background / wrap)")
     sf.add_argument("spreadsheet")
     sf.add_argument("range")
     sf.add_argument("--number-format", dest="number_format", default=None, help="e.g. '#,##0.00', '0.00%%'")
     sf.add_argument("--bold", action="store_true", default=None)
     sf.add_argument("--background", default=None, help="#RRGGBB")
+    sf.add_argument("--wrap", action="store_true", default=None, help="wrap text in the range")
     sf.set_defaults(func=cmd_sheet_format)
+
+    scw = sub.add_parser("sheet-set-column-width", help="set column width in pixels for a whole-column range")
+    scw.add_argument("spreadsheet")
+    scw.add_argument("range", help="whole-column A1 range, e.g. 'A:C'")
+    scw.add_argument("pixel_size", type=int)
+    scw.set_defaults(func=cmd_sheet_set_column_width)
+
+    srh = sub.add_parser("sheet-set-row-height", help="set row height in pixels for a whole-row range")
+    srh.add_argument("spreadsheet")
+    srh.add_argument("range", help="whole-row A1 range, e.g. '2:5'")
+    srh.add_argument("pixel_size", type=int)
+    srh.set_defaults(func=cmd_sheet_set_row_height)
 
     # --- docs ---
     di = sub.add_parser("doc-info", help="title + structure of a Google Doc")
