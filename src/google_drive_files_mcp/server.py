@@ -1,4 +1,4 @@
-"""MCP server: Google Drive file management (search, move, upload, folders) + Google Sheets editing, via stdio."""
+"""MCP server: Google Drive file management (search, move, upload, folders) + Sheets, Docs, and Slides editing, via stdio."""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,7 @@ from collections.abc import Callable
 from googleapiclient.errors import HttpError
 from mcp.server.fastmcp import FastMCP
 
-from . import client, docs, sheets
+from . import client, docs, sheets, slides
 from .auth import DriveAuthError
 
 mcp = FastMCP("google-drive-files")
@@ -376,6 +376,175 @@ def docs_append_text(document: str, text: str) -> str:
         JSON {inserted_at_index, chars_inserted}.
     """
     return _run(lambda: docs.append_text(document, text))
+
+
+# ============================================================ Slides: inspect
+
+@mcp.tool()
+def slides_get_info(presentation: str) -> str:
+    """Get a Google Slides deck's title, slide count, page size, and each slide's objectId — call this first.
+
+    Args:
+        presentation: A Google Slides URL or a bare presentation ID.
+
+    Returns:
+        JSON {presentation_id, title, slide_count, page_size_pt: {width, height},
+        slides: [{object_id, index, element_count}]}.
+    """
+    return _run(lambda: slides.get_info(presentation))
+
+
+@mcp.tool()
+def slides_read(presentation: str) -> str:
+    """Read every slide's text-bearing elements WITH their objectIds — read this before editing.
+
+    You target all other slides_* edits by the objectId returned here. Table cells carry (row, col).
+
+    Args:
+        presentation: Slides URL or ID.
+
+    Returns:
+        JSON {presentation_id, title, page_size_pt, slides: [{object_id, index,
+        elements: [{object_id, kind, text, row, col}]}]}. kind is 'shape' or 'table_cell'.
+    """
+    return _run(lambda: slides.read(presentation))
+
+
+# ============================================================ Slides: edit text
+
+@mcp.tool()
+def slides_replace_text(presentation: str, find: str, replace: str, match_case: bool = False,
+                        slide_object_ids: list[str] | None = None) -> str:
+    """Replace every occurrence of a phrase across the deck (the cleanest surgical edit for text).
+
+    Args:
+        presentation: Slides URL or ID.
+        find: The exact text to find.
+        replace: The replacement text.
+        match_case: Whether the match is case-sensitive. Default False.
+        slide_object_ids: Optional — restrict the replace to these slide objectIds (from slides_read).
+
+    Returns:
+        JSON {find, replace, occurrences_changed}.
+    """
+    return _run(lambda: slides.replace_text(presentation, find, replace, match_case=match_case,
+                                            slide_object_ids=slide_object_ids))
+
+
+@mcp.tool()
+def slides_insert_text(presentation: str, object_id: str, text: str, index: int = 0,
+                       row: int | None = None, col: int | None = None) -> str:
+    """Insert text into a shape (or table cell) at a character index. object_id comes from slides_read.
+
+    Args:
+        presentation: Slides URL or ID.
+        object_id: The shape's objectId (or the table's objectId for a cell).
+        text: The text to insert.
+        index: Character index to insert at (0 = start). Default 0.
+        row, col: For a table cell only — the 0-based row and column (pass both).
+
+    Returns:
+        JSON {object_id, inserted_at_index, chars_inserted}.
+    """
+    return _run(lambda: slides.insert_text(presentation, object_id, text, index=index, row=row, col=col))
+
+
+@mcp.tool()
+def slides_delete_text(presentation: str, object_id: str, start: int | None = None,
+                       end: int | None = None, row: int | None = None, col: int | None = None) -> str:
+    """Delete a text range from a shape/cell. Omit start and end to clear ALL of its text.
+
+    Args:
+        presentation: Slides URL or ID.
+        object_id: The shape's (or table's) objectId.
+        start, end: Character range [start, end). Omit both to delete all text.
+        row, col: For a table cell only — 0-based row/column (pass both).
+
+    Returns:
+        JSON {object_id, deleted_range}.
+    """
+    return _run(lambda: slides.delete_text(presentation, object_id, start=start, end=end, row=row, col=col))
+
+
+# ============================================================ Slides: shapes & style
+
+@mcp.tool()
+def slides_create_textbox(presentation: str, slide_object_id: str, x_pt: float, y_pt: float,
+                          width_pt: float, height_pt: float, text: str | None = None,
+                          font_size: float | None = None, color: str | None = None,
+                          bold: bool | None = None, align: str | None = None) -> str:
+    """Add a text box to a slide at (x, y) with (width, height) in points, with optional styled text.
+
+    Args:
+        presentation: Slides URL or ID.
+        slide_object_id: The slide to place it on (from slides_read/slides_get_info).
+        x_pt, y_pt: Top-left position in points (a 16:9 deck is 720 x 405 pt).
+        width_pt, height_pt: Box size in points.
+        text: Optional text to fill the box.
+        font_size: Optional font size in points.
+        color: Optional text colour as '#RRGGBB'.
+        bold: Optional bold.
+        align: Optional paragraph alignment — left | center | right | justify.
+
+    Returns:
+        JSON {object_id, slide_object_id, x_pt, y_pt, width_pt, height_pt}.
+    """
+    return _run(lambda: slides.create_textbox(presentation, slide_object_id, x_pt, y_pt, width_pt,
+                                              height_pt, text=text, font_size=font_size, color=color,
+                                              bold=bold, align=align))
+
+
+@mcp.tool()
+def slides_update_text_style(presentation: str, object_id: str, font_size: float | None = None,
+                             color: str | None = None, bold: bool | None = None,
+                             start: int | None = None, end: int | None = None,
+                             row: int | None = None, col: int | None = None) -> str:
+    """Set font size (PT), colour (#RRGGBB), and/or bold on a text range in a shape/cell. Pass at least one.
+
+    Args:
+        presentation: Slides URL or ID.
+        object_id: The shape's (or table's) objectId.
+        font_size: Font size in points.
+        color: Text colour as '#RRGGBB'.
+        bold: True/False.
+        start, end: Character range to style. Omit both to style ALL the text.
+        row, col: For a table cell only — 0-based row/column (pass both).
+
+    Returns:
+        JSON {object_id, applied}.
+    """
+    return _run(lambda: slides.update_text_style(presentation, object_id, font_size=font_size,
+                                                 color=color, bold=bold, start=start, end=end,
+                                                 row=row, col=col))
+
+
+@mcp.tool()
+def slides_update_shape_fill(presentation: str, object_id: str, color: str) -> str:
+    """Set a shape's solid background fill colour.
+
+    Args:
+        presentation: Slides URL or ID.
+        object_id: The shape's objectId (from slides_read).
+        color: Fill colour as '#RRGGBB'.
+
+    Returns:
+        JSON {object_id, fill}.
+    """
+    return _run(lambda: slides.update_shape_fill(presentation, object_id, color))
+
+
+@mcp.tool()
+def slides_delete_object(presentation: str, object_id: str) -> str:
+    """Delete a page element — shape, image, table, or text box — by its objectId (DESTRUCTIVE).
+
+    Args:
+        presentation: Slides URL or ID.
+        object_id: The element's objectId (from slides_read).
+
+    Returns:
+        JSON {deleted_object_id}.
+    """
+    return _run(lambda: slides.delete_object(presentation, object_id))
 
 
 def main() -> None:

@@ -83,6 +83,15 @@ def docs_service() -> Resource:
     return build("docs", "v1", credentials=authenticate(allow_browser=False))
 
 
+def slides_service() -> Resource:
+    """Build an authenticated Google Slides API client. Will not open a browser.
+
+    The full `drive` scope already authorizes the Slides API, so no extra consent is needed —
+    but the Slides API must be enabled on the OAuth client's Google Cloud project.
+    """
+    return build("slides", "v1", credentials=authenticate(allow_browser=False))
+
+
 def token_status() -> dict:
     creds = _load_token()
     if creds is None:

@@ -2,9 +2,9 @@
 
 <!-- mcp-name: io.github.zayansalman/google-drive-files-mcp -->
 
-A focused [Model Context Protocol](https://modelcontextprotocol.io) server (and standalone CLI) for **Google Drive file management** (move, upload, organize), **Google Sheets editing** (cells, rows, tabs, format), and **surgical Google Docs editing** (replace a phrase, insert at an anchor, delete a range — leaving all other formatting untouched). Twenty-three granular, single-purpose tools — each an explicit operation, with writes returning before/after or precise indices so nothing changes silently.
+A focused [Model Context Protocol](https://modelcontextprotocol.io) server (and standalone CLI) for **Google Drive file management** (move, upload, organize), **Google Sheets editing** (cells, rows, tabs, format), **surgical Google Docs editing** (replace a phrase, insert at an anchor, delete a range — leaving all other formatting untouched), and **Google Slides editing** (replace text, add and restyle text boxes, recolour shapes). Thirty-two granular, single-purpose tools — each an explicit operation, with writes returning before/after or precise indices so nothing changes silently.
 
-Built because the hosted Google Drive connectors can search, read, and **copy** files, but cannot **move** them (`copy` duplicates a file with a new ID rather than relocating it), cannot reliably **upload a real binary** (their inline-content API needs the bytes embedded as base64, which breaks for large/binary files), and cannot **edit spreadsheet or document contents in place**. This server adds a true move, a resumable upload from a local path, folder creation, a full set of Google Sheets edits, and range-scoped Google Docs edits — for any MCP client (Claude Code, Claude Desktop, Cursor, Cline, etc.).
+Built because the hosted Google Drive connectors can search, read, and **copy** files, but cannot **move** them (`copy` duplicates a file with a new ID rather than relocating it), cannot reliably **upload a real binary** (their inline-content API needs the bytes embedded as base64, which breaks for large/binary files), and cannot **edit spreadsheet, document, or presentation contents in place**. This server adds a true move, a resumable upload from a local path, folder creation, a full set of Google Sheets edits, range-scoped Google Docs edits, and Google Slides edits — for any MCP client (Claude Code, Claude Desktop, Cursor, Cline, etc.).
 
 ## Tools
 
@@ -36,7 +36,19 @@ Every Docs edit is range-scoped (`documents.batchUpdate`), so it changes exactly
 - `docs_delete_range(document, start_index, end_index)` — delete one precise range.
 - `docs_append_text(document, text)` — append at the end.
 
-No rename/copy/trash/delete of *files* (copy already exists in the hosted Drive connector); destructive ops (`sheets_clear`, `sheets_delete_tab`, `docs_delete_range`) are their own explicit tools so you control exactly when they run.
+### Google Slides — in-place editing
+Every Slides edit is one `presentations.batchUpdate` request. Read first to get each shape's `objectId`, then target edits by it — positions/sizes in **points** (a 16:9 deck is 720×405 pt), colours as `#RRGGBB`.
+- `slides_get_info(presentation)` — title, slide count, page size, each slide's `objectId` (call first).
+- `slides_read(presentation)` — every slide's text elements **with their objectIds** (table cells carry row/col). Read this before editing.
+- `slides_replace_text(presentation, find, replace, match_case=False, slide_object_ids=None)` — replace a phrase across the deck (or only on given slides).
+- `slides_insert_text(presentation, object_id, text, index=0, row=None, col=None)` — insert into a shape/cell at a character index.
+- `slides_delete_text(presentation, object_id, start=None, end=None, row=None, col=None)` — delete a text range (omit both to clear all of it).
+- `slides_create_textbox(presentation, slide_object_id, x_pt, y_pt, width_pt, height_pt, text=None, font_size=None, color=None, bold=None, align=None)` — add a text box with optional styled text.
+- `slides_update_text_style(presentation, object_id, font_size=None, color=None, bold=None, start=None, end=None, row=None, col=None)` — set size / `#RRGGBB` colour / bold on a text range.
+- `slides_update_shape_fill(presentation, object_id, color)` — set a shape's solid background fill.
+- `slides_delete_object(presentation, object_id)` — delete a shape/image/table/text box (destructive).
+
+No rename/copy/trash/delete of *files* (copy already exists in the hosted Drive connector); destructive ops (`sheets_clear`, `sheets_delete_tab`, `docs_delete_range`, `slides_delete_object`) are their own explicit tools so you control exactly when they run.
 
 ## Scope warning (read this)
 
